@@ -433,10 +433,55 @@ pub fn map_ports(g: &LiveGraph, out_node: u32, in_node: u32) -> Vec<(u32, u32)> 
     if ins.len() == 1 {
         return outs.iter().map(|o| (o.id, ins[0].id)).collect();
     }
-    let by_channel: Vec<(u32, u32)> =
+    let mut pairs: Vec<(u32, u32)> =
         outs.iter().filter_map(|o| ins.iter().find(|i| !o.channel.is_empty() && i.channel == o.channel).map(|i| (o.id, i.id))).collect();
-    if !by_channel.is_empty() {
-        return by_channel;
+    if pairs.is_empty() {
+        return outs.iter().zip(ins.iter()).map(|(o, i)| (o.id, i.id)).collect();
     }
-    outs.iter().zip(ins.iter()).map(|(o, i)| (o.id, i.id)).collect()
+    // Some devices name only part of their channels (e.g. `capture_FL` + `capture_2`).
+    // Pair those unnamed outputs, in order, with the inputs nothing was mapped to yet.
+    let free_ins: Vec<&&Port> = ins.iter().filter(|i| !pairs.iter().any(|(_, p)| *p == i.id)).collect();
+    let unnamed_outs = outs.iter().filter(|o| o.channel.is_empty());
+    pairs.extend(unnamed_outs.zip(free_ins).map(|(o, i)| (o.id, i.id)));
+    pairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn graph(outs: &[&str], ins: &[&str]) -> LiveGraph {
+        let mut g = LiveGraph::default();
+        let mut add = |id: u32, node_id: u32, dir: PortDir, ch: &str| {
+            g.ports.insert(id, Port { id, node_id, dir, channel: ch.into(), monitor: false });
+        };
+        for (n, ch) in outs.iter().enumerate() {
+            add(10 + n as u32, 1, PortDir::Out, ch);
+        }
+        for (n, ch) in ins.iter().enumerate() {
+            add(20 + n as u32, 2, PortDir::In, ch);
+        }
+        g
+    }
+
+    #[test]
+    fn map_ports_by_channel() {
+        assert_eq!(map_ports(&graph(&["FR", "FL"], &["FL", "FR"]), 1, 2), vec![(10, 21), (11, 20)]);
+    }
+
+    #[test]
+    fn map_ports_partly_named_channels() {
+        // A capture device reporting FL plus an unnamed second channel must still feed both sides.
+        assert_eq!(map_ports(&graph(&["FL", ""], &["FL", "FR"]), 1, 2), vec![(10, 20), (11, 21)]);
+    }
+
+    #[test]
+    fn map_ports_by_index_without_names() {
+        assert_eq!(map_ports(&graph(&["", ""], &["FL", "FR"]), 1, 2), vec![(10, 20), (11, 21)]);
+    }
+
+    #[test]
+    fn map_ports_mono_fans_out() {
+        assert_eq!(map_ports(&graph(&["MONO"], &["FL", "FR"]), 1, 2), vec![(10, 20), (10, 21)]);
+    }
 }

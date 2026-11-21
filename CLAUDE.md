@@ -95,7 +95,7 @@ A setup node is a selector plus a direction. It matches **zero, one or several**
 
 ### Links: desired vs live, managed vs foreign
 
-- A setup link (`from` → `to`, node or group IDs) expands to the cartesian product of matched units. It then becomes port links with automatic channel mapping: same channel names; mono fans out to all channels; otherwise channels are paired by index. Monitor ports are never used as outputs.
+- A setup link (`from` → `to`, node or group IDs) expands to the cartesian product of matched units. It then becomes port links with automatic channel mapping: same channel names; mono fans out to all channels; otherwise channels are paired by index. If only some outputs have channel names (some capture devices report `FL` plus an unnamed `capture_2`), the unnamed ones are paired in order with the inputs that are still free. Monitor ports are never used as outputs.
 - **Managed** live links are created by the app with `object.linger = true` and `audiorouter.managed = true`. **Foreign** links come from WirePlumber, EasyEffects or other tools.
 - Canvas drawing:
   - setup links: solid accent (all present), orange (partial), grey dotted (waiting for a device), animated dashes (pending), red (failed);
