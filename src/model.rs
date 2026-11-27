@@ -438,11 +438,18 @@ pub fn map_ports(g: &LiveGraph, out_node: u32, in_node: u32) -> Vec<(u32, u32)> 
     if pairs.is_empty() {
         return outs.iter().zip(ins.iter()).map(|(o, i)| (o.id, i.id)).collect();
     }
-    // Some devices name only part of their channels (e.g. `capture_FL` + `capture_2`).
-    // Pair those unnamed outputs, in order, with the inputs nothing was mapped to yet.
+    // Some ports lack a channel name (a capture device reporting `capture_FL` + `capture_2`, or a sink
+    // that comes back from suspend with `playback_1` + `playback_FR`). Pair the ports left over on
+    // both sides in order, as long as one side of each pair is unnamed.
+    let free_outs: Vec<&&Port> = outs.iter().filter(|o| !pairs.iter().any(|(p, _)| *p == o.id)).collect();
     let free_ins: Vec<&&Port> = ins.iter().filter(|i| !pairs.iter().any(|(_, p)| *p == i.id)).collect();
-    let unnamed_outs = outs.iter().filter(|o| o.channel.is_empty());
-    pairs.extend(unnamed_outs.zip(free_ins).map(|(o, i)| (o.id, i.id)));
+    let extra: Vec<(u32, u32)> = free_outs
+        .iter()
+        .zip(free_ins.iter())
+        .filter(|(o, i)| o.channel.is_empty() || i.channel.is_empty())
+        .map(|(o, i)| (o.id, i.id))
+        .collect();
+    pairs.extend(extra);
     pairs
 }
 
@@ -473,6 +480,18 @@ mod tests {
     fn map_ports_partly_named_channels() {
         // A capture device reporting FL plus an unnamed second channel must still feed both sides.
         assert_eq!(map_ports(&graph(&["FL", ""], &["FL", "FR"]), 1, 2), vec![(10, 20), (11, 21)]);
+    }
+
+    #[test]
+    fn map_ports_partly_named_inputs() {
+        // A sink that comes back from suspend as `playback_1` + `playback_FR` must still get both channels.
+        assert_eq!(map_ports(&graph(&["FL", "FR"], &["", "FR"]), 1, 2), vec![(11, 21), (10, 20)]);
+    }
+
+    #[test]
+    fn map_ports_named_leftovers_stay_apart() {
+        // Two named channels with no counterpart are not paired with each other.
+        assert_eq!(map_ports(&graph(&["FL", "FC"], &["FL", "RL"]), 1, 2), vec![(10, 20)]);
     }
 
     #[test]
